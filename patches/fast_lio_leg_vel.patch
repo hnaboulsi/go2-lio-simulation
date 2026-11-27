@@ -1,0 +1,109 @@
+diff --git a/src/laserMapping.cpp b/src/laserMapping.cpp
+index d441261..0d89aec 100644
+--- a/src/laserMapping.cpp
++++ b/src/laserMapping.cpp
+@@ -107,6 +107,9 @@ vector<double>       extrinR(9, 0.0);
+ deque<double>                     time_buffer;
+ deque<PointCloudXYZI::Ptr>        lidar_buffer;
+ deque<sensor_msgs::msg::Imu::ConstSharedPtr> imu_buffer;
++// go2_lio patch: leg-odometry velocity update (notes/leg_odom_plan.md)
++double leg_vel_std = -1.0;                                  // m/s; <= 0: off
++deque<pair<double, Eigen::Matrix<double, 6, 1>>> leg_buffer; // stamp, (v, w) of base_link in base_link
+ 
+ PointCloudXYZI::Ptr featsFromMap(new PointCloudXYZI());
+ PointCloudXYZI::Ptr feats_undistort(new PointCloudXYZI());
+@@ -378,6 +381,50 @@ void imu_cbk(const sensor_msgs::msg::Imu::UniquePtr msg_in)
+     sig_buffer.notify_all();
+ }
+ 
++void leg_cbk(const nav_msgs::msg::Odometry::UniquePtr msg)
++{
++    Eigen::Matrix<double, 6, 1> vw;
++    vw << msg->twist.twist.linear.x, msg->twist.twist.linear.y, msg->twist.twist.linear.z,
++          msg->twist.twist.angular.x, msg->twist.twist.angular.y, msg->twist.twist.angular.z;
++    mtx_buffer.lock();
++    leg_buffer.emplace_back(get_time_sec(msg->header.stamp), vw);
++    while (leg_buffer.size() > 500) leg_buffer.pop_front();    // ~3 s at 150 Hz
++    mtx_buffer.unlock();
++}
++
++// Unitree's leg+IMU body velocity (/utlidar/robot_odom twist, base_link) as a measurement of the IMU's velocity in
++// its own frame, at the scan end. A plain EKF update after the lidar update: FAST-LIO's iterated solver only takes
++// pos/rot/extrinsic columns, velocity is columns 12-14. Where the lidar already fixes the motion this barely moves the
++// state; along a corridor it is the only information there is.
++void leg_velocity_update()
++{
++    static const M3D R_IB = (M3D() << 0.510113, -0.847226, 0.148296, -0.815824, -0.531214, -0.228569,
++                                      0.272427, -0.004387, -0.962167).finished();   // IMU <- base (scripts/go2_frames.py)
++    static const V3D P_BI(0.298619, -0.014655, -0.051261);                          // IMU position in base
++    Eigen::Matrix<double, 6, 1> vw; double best_dt = 0.02;                          // nearest sample within 20 ms
++    mtx_buffer.lock();
++    for (auto &m : leg_buffer)
++        if (fabs(m.first - lidar_end_time) < best_dt) { best_dt = fabs(m.first - lidar_end_time); vw = m.second; }
++    mtx_buffer.unlock();
++    if (best_dt >= 0.02) return;
++    V3D z = R_IB * (V3D(vw.head<3>()) + V3D(vw.tail<3>()).cross(P_BI));
++    state_ikfom x = kf.get_x();
++    auto P = kf.get_P();
++    M3D Rt = x.rot.toRotationMatrix().transpose();
++    V3D h = Rt * x.vel;
++    Eigen::Matrix<double, 3, 23> H = Eigen::Matrix<double, 3, 23>::Zero();
++    M3D h_cross; h_cross << SKEW_SYM_MATRX(h);
++    H.block<3, 3>(0, 3) = h_cross;                // d h / d rot (right perturbation, as IKFoM's SO3 boxplus)
++    H.block<3, 3>(0, 12) = Rt;                    // d h / d vel
++    M3D S = H * P * H.transpose() + M3D::Identity() * leg_vel_std * leg_vel_std;
++    Eigen::Matrix<double, 23, 3> K = P * H.transpose() * S.inverse();
++    Eigen::Matrix<double, 23, 1> dx = K * (z - h);
++    x.boxplus(dx);
++    P = (Eigen::Matrix<double, 23, 23>::Identity() - K * H) * P;
++    kf.change_x(x);
++    kf.change_P(P);
++}
++
+ double lidar_mean_scantime = 0.0;
+ int    scan_num = 0;
+ bool sync_packages(MeasureGroup &meas)
+@@ -833,6 +880,7 @@ public:
+         this->declare_parameter<int>("pcd_save.interval", -1);
+         this->declare_parameter<vector<double>>("mapping.extrinsic_T", vector<double>());
+         this->declare_parameter<vector<double>>("mapping.extrinsic_R", vector<double>());
++        this->declare_parameter<double>("mapping.leg_vel_std", -1.0);
+ 
+         this->get_parameter_or<bool>("publish.path_en", path_en, true);
+         this->get_parameter_or<bool>("publish.effect_map_en", effect_pub_en, false);
+@@ -869,6 +917,7 @@ public:
+         this->get_parameter_or<int>("pcd_save.interval", pcd_save_interval, -1);
+         this->get_parameter_or<vector<double>>("mapping.extrinsic_T", extrinT, vector<double>());
+         this->get_parameter_or<vector<double>>("mapping.extrinsic_R", extrinR, vector<double>());
++        this->get_parameter_or<double>("mapping.leg_vel_std", leg_vel_std, -1.0);
+ 
+         RCLCPP_INFO(this->get_logger(), "p_pre->lidar_type %d", p_pre->lidar_type);
+ 
+@@ -927,6 +976,11 @@ public:
+             sub_pcl_pc_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::SensorDataQoS(), standard_pcl_cbk);
+         }
+         sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 10, imu_cbk);
++        if (leg_vel_std > 0)
++        {
++            sub_leg_ = this->create_subscription<nav_msgs::msg::Odometry>("/utlidar/robot_odom", 200, leg_cbk);
++            RCLCPP_INFO(this->get_logger(), "leg velocity update on: /utlidar/robot_odom, std %.3f m/s", leg_vel_std);
++        }
+         pubLaserCloudFull_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 20);
+         pubLaserCloudFull_body_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered_body", 20);
+         pubLaserCloudEffect_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 20);
+@@ -1050,6 +1104,7 @@ private:
+             double t_update_start = omp_get_wtime();
+             double solve_H_time = 0;
+             kf.update_iterated_dyn_share_modified(LASER_POINT_COV, solve_H_time);
++            if (leg_vel_std > 0) leg_velocity_update();
+             state_point = kf.get_x();
+             euler_cur = SO3ToEuler(state_point.rot);
+             pos_lid = state_point.pos + state_point.rot * state_point.offset_T_L_I;
+@@ -1136,6 +1191,7 @@ private:
+     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pubOdomAftMapped_;
+     rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPath_;
+     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
++    rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_leg_;
+     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_pcl_pc_;
+     rclcpp::Subscription<livox_ros_driver2::msg::CustomMsg>::SharedPtr sub_pcl_livox_;
+ 

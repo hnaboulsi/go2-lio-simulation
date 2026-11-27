@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run the repo-pinned pixi with all of its state kept inside the repo
+# (nothing goes to ~/.pixi or ~/.cache).
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PIXI_HOME="$REPO/.tools/pixi_home"
+export PIXI_CACHE_DIR="$REPO/.cache/pixi"
+export RATTLER_CACHE_DIR="$REPO/.cache/rattler"
+export UV_CACHE_DIR="$REPO/.cache/uv"
+export PIXI_NO_PATH_UPDATE=1
+export ROS_HOME="$REPO/.ros" MPLCONFIGDIR="$REPO/.cache/matplotlib"
+exec "$REPO/.tools/pixi" "$@"

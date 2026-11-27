@@ -1,0 +1,52 @@
+# FAST-LIO2 (Ericsii/FAST_LIO_ROS2) on the Go2's built-in Unitree L1.
+# Based on the package's config/velodyne.yaml; only the lines marked CHANGED differ from it.
+/**:
+    ros__parameters:
+        feature_extract_enable: false
+        point_filter_num: 4
+        max_iteration: 3
+        filter_size_surf: 0.5
+        filter_size_map: 0.5
+        cube_side_length: 1000.0
+        runtime_pos_log_enable: false
+        map_file_path: "./test.pcd"
+
+        common:
+            lid_topic:  "/utlidar/cloud"   # CHANGED: raw L1 cloud (FAST-LIO deskews itself)
+            imu_topic:  "/utlidar/imu"     # CHANGED: the L1's internal IMU
+            time_sync_en: false
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            lidar_type: 2                  # Velodyne handler: reads x,y,z,intensity,time(float),ring(uint16)
+            scan_line: 32
+            scan_rate: 10                  # unused: the cloud has per-point time
+            timestamp_unit: 0              # CHANGED: L1 'time' field is seconds from the header stamp
+            blind: 0.6                     # TEST: crop the dog (persistent above-floor points reach 0.60 m, notes/body_points_go2_loop_01.png)
+
+        mapping:
+            acc_cov: 0.1
+            gyr_cov: 0.1
+            b_acc_cov: 0.0001
+            b_gyr_cov: 0.0001
+            fov_degree:    360.0
+            det_range:     100.0
+            extrinsic_est_en:  false
+            # Lidar pose in the IMU frame (p_imu = R * p_lidar + T).
+            # CHANGED: R = 122.1 deg about z, derived in notes/bag_findings.md "Sanity checks"
+            # (gyro-vs-robot_odom IMU->base rotation x CMU's lidar->body mount; reproduces gravity vs floor to 1.5 deg).
+            # T = 0: Unitree documents ~1.8 cm between IMU and lidar origins; its direction in this frame is not known.
+            extrinsic_T: [ 0.0, 0.0, 0.0 ]
+            extrinsic_R: [ -0.531131, -0.847226, -0.010371,
+                            0.847197, -0.531214,  0.008282,
+                           -0.012526, -0.004387,  0.999912 ]
+
+        publish:
+            path_en:  false
+            scan_publish_en:  true
+            dense_publish_en: true
+            scan_bodyframe_pub_en: true
+
+        pcd_save:
+            pcd_save_en: false             # CHANGED: don't write a map file into the working directory
+            interval: -1

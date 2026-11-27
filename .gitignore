@@ -1,0 +1,17 @@
+results/
+ws/build/
+ws/install/
+ws/log/
+.pixi/
+.tools/
+.cache/
+*.db3
+*.mcap
+__pycache__/
+.ros/
+third_party/
+
+slam_sim_test/**/bag/
+slam_sim_test/**/logs/
+slam_sim_test/**/commands.txt
+slam_sim_test/**/ape.zip

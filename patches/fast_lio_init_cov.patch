@@ -1,0 +1,17 @@
+diff --git a/src/IMU_Processing.hpp b/src/IMU_Processing.hpp
+index f35378f..048c590 100644
+--- a/src/IMU_Processing.hpp
++++ b/src/IMU_Processing.hpp
+@@ -200,6 +200,12 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom,
+ 
+   esekfom::esekf<state_ikfom, 12, input_ikfom>::cov init_P = kf_state.get_P();
+   init_P.setIdentity();
++  // go2_lio patch: the world frame is defined by the initial pose and init requires the robot to be still,
++  // so position, attitude and velocity are known at start. With the default 1 m^2 / 1 rad^2 / 1 (m/s)^2 the first
++  // scan-to-map updates (map = one sparse scan) are free to move the pose by cm to dm ("startup slide").
++  init_P(0,0) = init_P(1,1) = init_P(2,2) = 1e-6;     // position (m^2)
++  init_P(3,3) = init_P(4,4) = init_P(5,5) = 1e-6;     // attitude (rad^2)
++  init_P(12,12) = init_P(13,13) = init_P(14,14) = 1e-4; // velocity ((m/s)^2), robot still during init
+   init_P(6,6) = init_P(7,7) = init_P(8,8) = 0.00001;
+   init_P(9,9) = init_P(10,10) = init_P(11,11) = 0.00001;
+   init_P(15,15) = init_P(16,16) = init_P(17,17) = 0.0001;

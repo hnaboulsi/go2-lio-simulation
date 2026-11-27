@@ -1,0 +1,13 @@
+$ evo_ape tum gt.tum fastlio.tum -a --t_max_diff 0.003 --save_results ape.zip --no_warnings
+
+APE w.r.t. translation part (m)
+(with SE(3) Umeyama alignment)
+
+       max	0.124235
+      mean	0.048864
+    median	0.041243
+       min	0.004296
+      rmse	0.059085
+       sse	1.382461
+       std	0.033216
+

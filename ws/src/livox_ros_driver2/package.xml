@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>livox_ros_driver2</name>
+  <version>0.0.0</version>
+  <description>Livox CustomMsg/CustomPoint message definitions only (no driver), copied from Livox-SDK/livox_ros_driver2 at 21445540f0d100dc86a7e6df312dd70bbdb4afdf.</description>
+  <maintainer email="none@example.com">go2_lio</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>std_msgs</depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

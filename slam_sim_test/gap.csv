@@ -1,0 +1,2 @@
+fastlio_gap_m,fastlio_gap_yaw_deg,gt_gap_m,gt_gap_yaw_deg,gap_error_m,gap_error_xy_m,gap_error_z_m,gap_error_yaw_deg,path_length_gt_m,path_length_fastlio_m
+0.0528,0.4312,0.0,0.0,0.0528,0.0518,-0.0101,0.4312,16.7726,16.7258
